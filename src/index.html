@@ -18,7 +18,6 @@
             const posterUrl = url.searchParams.get('poster');
             const skyboxUrl = url.searchParams.get('skybox');
             const voxelUrl = url.searchParams.get('voxel');
-            const settingsUrl = url.searchParams.has('settings') ? url.searchParams.get('settings') : './settings.json';
             const contentUrl = url.searchParams.has('content') ? url.searchParams.get('content') : './scene.compressed.ply';
 
             const sseConfig = {
@@ -41,8 +40,7 @@
             };
 
             window.sse = {
-                config: sseConfig,
-                settings: fetch(settingsUrl).then(response => response.json())
+                config: sseConfig
             };
         </script>
     </head>
@@ -481,8 +479,7 @@
 
             document.addEventListener('DOMContentLoaded', async () => {
                 const canvas = document.getElementById('application-canvas');
-                const settingsJson = await settings;
-                const viewer = await main(canvas, settingsJson, config);
+                const viewer = await main(canvas, config);
             });
         </script>
     </body>

@@ -194,7 +194,13 @@ const initCanvas = (global: Global) => {
     apply();
 };
 
-const main = async (canvas: HTMLCanvasElement, settingsJson: any, config: Config) => {
+const defaultSettingsJson = {
+    background: { color: [0, 0, 0, 0] },
+    camera: {},
+    animTracks: [] as never[]
+};
+
+const main = async (canvas: HTMLCanvasElement, config: Config) => {
     const { app, camera } = await createApp(canvas, config);
 
     // create events
@@ -226,7 +232,7 @@ const main = async (canvas: HTMLCanvasElement, settingsJson: any, config: Config
 
     const global: Global = {
         app,
-        settings: importSettings(settingsJson),
+        settings: importSettings(defaultSettingsJson),
         config,
         state,
         events,
