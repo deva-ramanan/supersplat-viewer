@@ -49,13 +49,16 @@ fn prepareOutputFromGamma(gammaColor: vec3f) -> vec3f {
 
 const depthChunkGlsl = `
 uniform float depthDisplayMode;
+uniform float depthNear;
+uniform float depthFar;
 vec3 prepareOutputFromGamma(vec3 gammaColor) {
     if (depthDisplayMode > 0.5) {
         float ndcZ = gl_Position.z / gl_Position.w;
         float near = camera_params.z;
         float far = camera_params.y;
         float linearDepth = (2.0 * near * far) / (far + near - ndcZ * (far - near));
-        float t = clamp((linearDepth - near) / (far - near), 0.0, 1.0);
+        float raw = (linearDepth - depthNear) / (depthFar - depthNear);
+        float t = raw < 0.0 ? 0.0 : 1.0 - clamp(raw, 0.0, 1.0);
         return vec3(t);
     }
     return gammaColor;
@@ -186,6 +189,8 @@ class Viewer {
 
         // install depth chunk per-material so the shader cache key changes and forces recompilation
         const depthDisplayModeId = graphicsDevice.scope.resolve('depthDisplayMode');
+        const depthNearId = graphicsDevice.scope.resolve('depthNear');
+        const depthFarId = graphicsDevice.scope.resolve('depthFar');
 
         // unified mode: materials are created per camera/layer during first render
         app.systems.gsplat.on('material:created', (material: any) => {
@@ -200,12 +205,16 @@ class Viewer {
             }
         });
 
-        // toggle depth vs RGB via a uniform at runtime (no recompilation needed after first install)
+        // update depth uniforms whenever display mode or range changes
         const updateDepthDisplay = () => {
             depthDisplayModeId.setValue(state.depthDisplay ? 1.0 : 0.0);
+            depthNearId.setValue(state.depthNear);
+            depthFarId.setValue(state.depthFar);
             app.renderNextFrame = true;
         };
         events.on('depthDisplay:changed', updateDepthDisplay);
+        events.on('depthNear:changed', updateDepthDisplay);
+        events.on('depthFar:changed', updateDepthDisplay);
         updateDepthDisplay();
 
         // disable auto render, we'll render only when camera changes
@@ -246,6 +255,10 @@ class Viewer {
         const prevProj = new Mat4();
         const prevWorld = new Mat4();
         const sceneBound = new BoundingBox();
+
+        // track auto-computed clip planes so we only reset depth range when camera moves
+        let autoNear = 0;
+        let autoFar = 0;
 
         // track the camera state and trigger a render when it changes
         app.on('framerender', () => {
@@ -296,6 +309,14 @@ class Viewer {
 
             cameraEntity.camera.farClip = far;
             cameraEntity.camera.nearClip = near;
+
+            // reset depth range to defaults whenever camera moves to a new position
+            if (near !== autoNear || far !== autoFar) {
+                autoNear = near;
+                autoFar = far;
+                state.depthNear = Math.max(0, dist - boundRadius);
+                state.depthFar = far;
+            }
         };
 
         // handle application update

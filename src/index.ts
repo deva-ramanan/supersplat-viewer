@@ -205,6 +205,8 @@ const main = async (canvas: HTMLCanvasElement, settingsJson: any, config: Config
         readyToRender: false,
         retinaDisplay: platform.mobile ? localStorage.getItem('retinaDisplay') === 'true' : localStorage.getItem('retinaDisplay') !== 'false',
         depthDisplay: localStorage.getItem('depthDisplay') === 'true',
+        depthNear: 0,
+        depthFar: 1,
         progress: 0,
         inputMode: platform.mobile ? 'touch' : 'desktop',
         cameraMode: 'orbit',

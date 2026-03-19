@@ -33,6 +33,8 @@ type State = {
     readyToRender: boolean;                     // don't render till this is set
     retinaDisplay: boolean;
     depthDisplay: boolean;
+    depthNear: number;
+    depthFar: number;
     progress: number;                           // content loading progress 0-100
     inputMode: InputMode;
     cameraMode: CameraMode;

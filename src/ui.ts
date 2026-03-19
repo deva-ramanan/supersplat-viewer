@@ -236,6 +236,7 @@ const initUI = (global: Global) => {
         'orbitCamera', 'flyCamera', 'fpsCamera',
         'retinaDisplayRow', 'retinaDisplayCheck', 'retinaDisplayOption',
         'depthDisplayRow', 'depthDisplayCheck', 'depthDisplayOption',
+        'depthRangeRow', 'depthNearDrag', 'depthFarDrag',
         'gamingControlsDivider', 'gamingControlsRow', 'gamingControlsCheck', 'gamingControlsOption',
         'desktopClickToWalk', 'desktopGamingControls',
         'touchFlyClickToWalk', 'touchFlyGamingControls',
@@ -349,10 +350,63 @@ const initUI = (global: Global) => {
 
         const updateDepthDisplay = () => {
             dom.depthDisplayCheck.classList.toggle('active', state.depthDisplay);
+            dom.depthRangeRow.classList.toggle('hidden', !state.depthDisplay);
             localStorage.setItem('depthDisplay', String(state.depthDisplay));
         };
         events.on('depthDisplay:changed', updateDepthDisplay);
         updateDepthDisplay();
+
+        // Depth range drag controls
+        const nearDrag = dom.depthNearDrag;
+        const farDrag  = dom.depthFarDrag;
+
+        const formatDepth = (v: number) => parseFloat(v.toPrecision(3)).toString();
+
+        events.on('depthNear:changed', (v: number) => { nearDrag.textContent = formatDepth(v); });
+        events.on('depthFar:changed',  (v: number) => { farDrag.textContent  = formatDepth(v); });
+
+        const makeDragNumber = (
+            el: HTMLElement,
+            getValue: () => number,
+            setValue: (v: number) => void,
+            getSpeedRef?: () => number
+        ) => {
+            let startX = 0;
+            let startValue = 0;
+            let active = false;
+
+            el.addEventListener('pointerdown', (e: PointerEvent) => {
+                e.stopPropagation();
+                startX = e.clientX;
+                startValue = getValue();
+                active = true;
+                el.setPointerCapture(e.pointerId);
+            });
+
+            el.addEventListener('pointermove', (e: PointerEvent) => {
+                if (!active) return;
+                const dx = e.clientX - startX;
+                const speed = e.shiftKey ? 0.001 : 0.01;
+                const ref = getSpeedRef ? getSpeedRef() : Math.max(Math.abs(startValue), 0.0001);
+                setValue(startValue + dx * ref * speed);
+            });
+
+            el.addEventListener('pointerup', () => { active = false; });
+        };
+
+        // near uses depthFar as the speed reference so dragging works even when near ≈ 0
+        makeDragNumber(
+            nearDrag,
+            () => state.depthNear,
+            (v) => { state.depthNear = Math.max(0, v); },
+            () => state.depthFar
+        );
+
+        makeDragNumber(
+            farDrag,
+            () => state.depthFar,
+            (v) => { state.depthFar = Math.max(state.depthNear + 0.0001, v); }
+        );
     }
 
     // Gaming mode toggle (settings row visible on mobile only)

@@ -433,6 +433,43 @@ button {
 
         background-color: rgba(white, 0.08);
     }
+
+    #depthRangeRow {
+        gap: 6px;
+
+        .depthLabel {
+            font-size: 12px;
+            color: $clr-text-dark;
+            white-space: nowrap;
+        }
+
+        .dragNumber {
+            flex: 1;
+            height: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 6px;
+            background-color: rgba(white, 0.06);
+            border: 1px solid rgba(white, 0.12);
+            border-radius: 6px;
+            color: $clr-text;
+            font-size: 12px;
+            font-variant-numeric: tabular-nums;
+            cursor: ew-resize;
+            user-select: none;
+            min-width: 52px;
+
+            &:hover {
+                border-color: rgba(white, 0.2);
+                background-color: rgba(white, 0.1);
+            }
+
+            &:active {
+                border-color: rgba($clr-accent, 0.6);
+            }
+        }
+    }
 }
 
 /* infoPanel */
