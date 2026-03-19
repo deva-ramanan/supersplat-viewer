@@ -52,16 +52,16 @@ uniform float depthDisplayMode;
 uniform float depthNear;
 uniform float depthFar;
 vec3 prepareOutputFromGamma(vec3 gammaColor) {
+    float ndcZ = gl_Position.z / gl_Position.w;
+    float near = camera_params.z;
+    float far = camera_params.y;
+    float linearDepth = (2.0 * near * far) / (far + near - ndcZ * (far - near));
+    float raw = (linearDepth - depthNear) / (depthFar - depthNear);
+    if (raw < 0.0 || raw > 1.0) {
+        gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+        return vec3(0.0);
+    }
     if (depthDisplayMode > 0.5) {
-        float ndcZ = gl_Position.z / gl_Position.w;
-        float near = camera_params.z;
-        float far = camera_params.y;
-        float linearDepth = (2.0 * near * far) / (far + near - ndcZ * (far - near));
-        float raw = (linearDepth - depthNear) / (depthFar - depthNear);
-        if (raw < 0.0 || raw > 1.0) {
-            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
-            return vec3(0.0);
-        }
         float t = 1.0 - raw;
         return vec3(t);
     }

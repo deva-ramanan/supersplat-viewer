@@ -339,7 +339,6 @@ const initUI = (global: Global) => {
 
         const updateDepthDisplay = () => {
             dom.depthDisplayCheck.classList.toggle('active', state.depthDisplay);
-            dom.depthRangeRow.classList.toggle('hidden', !state.depthDisplay);
             localStorage.setItem('depthDisplay', String(state.depthDisplay));
         };
         events.on('depthDisplay:changed', updateDepthDisplay);
