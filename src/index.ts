@@ -24,6 +24,47 @@ import { VoxelCollider } from './voxel-collider';
 import { initXr } from './xr';
 import { version as appVersion } from '../package.json';
 
+const loadGsplatFromFile = async (app: AppBase, file: File, config: Config, progressCallback: (progress: number) => void) => {
+    const { unified, aa } = config;
+    const filename = file.name;
+    const url = URL.createObjectURL(file);
+    const asset = new Asset(filename, 'gsplat', { url, filename }, undefined);
+
+    return new Promise<Entity>((resolve, reject) => {
+        asset.on('load', () => {
+            URL.revokeObjectURL(url);
+            const entity = new Entity('gsplat');
+            entity.setLocalEulerAngles(0, 0, 180);
+            entity.addComponent('gsplat', {
+                unified: unified || filename.toLowerCase().endsWith('lod-meta.json'),
+                asset
+            });
+            const material = entity.gsplat.unified ? app.scene.gsplat.material : entity.gsplat.material;
+            material.setDefine('GSPLAT_AA', aa);
+            material.setParameter('alphaClip', 1 / 255);
+            app.root.addChild(entity);
+            resolve(entity);
+        });
+
+        let watermark = 0;
+        asset.on('progress', (received, length) => {
+            const progress = Math.min(1, received / length) * 100;
+            if (progress > watermark) {
+                watermark = progress;
+                progressCallback(Math.trunc(watermark));
+            }
+        });
+
+        asset.on('error', (err) => {
+            console.log(err);
+            reject(err);
+        });
+
+        app.assets.add(asset);
+        app.assets.load(asset);
+    });
+};
+
 const loadGsplat = async (app: AppBase, config: Config, progressCallback: (progress: number) => void) => {
     const { contents, contentUrl, unified, aa } = config;
     const c = contents as unknown as ArrayBuffer;
@@ -195,7 +236,7 @@ const initCanvas = (global: Global) => {
 };
 
 const defaultSettingsJson = {
-    background: { color: [0, 0, 0, 0] },
+    background: { color: [0, 0, 0, 1] },
     camera: {},
     animTracks: [] as never[]
 };
@@ -259,14 +300,14 @@ const main = async (canvas: HTMLCanvasElement, config: Config) => {
     // Initialize user interface
     initUI(global);
 
-    // Load model
-    const gsplatLoad = loadGsplat(
+    // Load model (null if no contentUrl — empty scene, waiting for file upload)
+    const gsplatLoad = config.contentUrl ? loadGsplat(
         app,
         config,
         (progress: number) => {
             state.progress = progress;
         }
-    );
+    ) : null;
 
     // Load skybox
     const skyboxLoad = config.skyboxUrl &&
@@ -296,7 +337,22 @@ const main = async (canvas: HTMLCanvasElement, config: Config) => {
     }
 
     // Create the viewer
-    return new Viewer(global, gsplatLoad, skyboxLoad, voxelLoad);
+    const viewer = new Viewer(global, gsplatLoad, skyboxLoad, voxelLoad);
+
+    // Handle file upload events (when starting with empty scene)
+    events.on('loadFile', async (file: File) => {
+        state.progress = 0;
+        try {
+            const entity = await loadGsplatFromFile(app, file, config, (progress: number) => {
+                state.progress = progress;
+            });
+            viewer.setupGsplat(entity, null);
+        } catch (err) {
+            console.error('Failed to load file:', err);
+        }
+    });
+
+    return viewer;
 };
 
 console.log(`SuperSplat Viewer v${appVersion} | Engine v${engineVersion} (${engineRevision})`);

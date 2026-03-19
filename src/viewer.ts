@@ -153,6 +153,14 @@ class Viewer {
 
     walkCursor: WalkCursor | null = null;
 
+    gsplatEntity: Entity | null = null;
+
+    sceneBound = new BoundingBox();
+
+    autoNear = 0;
+
+    autoFar = 0;
+
     origChunks: {
         glsl: {
             gsplatOutputVS: string,
@@ -164,7 +172,7 @@ class Viewer {
         }
     };
 
-    constructor(global: Global, gsplatLoad: Promise<Entity>, skyboxLoad: Promise<void> | undefined, voxelLoad: Promise<VoxelCollider> | undefined) {
+    constructor(global: Global, gsplatLoad: Promise<Entity> | null, skyboxLoad: Promise<void> | undefined, voxelLoad: Promise<VoxelCollider> | undefined) {
         this.global = global;
 
         const { app, settings, config, events, state, camera } = global;
@@ -202,7 +210,7 @@ class Viewer {
         });
 
         // non-unified mode: material is on the entity's gsplat component after load
-        gsplatLoad.then((entity: Entity) => {
+        gsplatLoad?.then((entity: Entity) => {
             if (!entity.gsplat.unified) {
                 const material = entity.gsplat.material as any;
                 material?.shaderChunks?.glsl?.set('gsplatOutputVS', depthChunkGlsl);
@@ -258,11 +266,6 @@ class Viewer {
 
         const prevProj = new Mat4();
         const prevWorld = new Mat4();
-        const sceneBound = new BoundingBox();
-
-        // track auto-computed clip planes so we only reset depth range when camera moves
-        let autoNear = 0;
-        let autoFar = 0;
 
         // track the camera state and trigger a render when it changes
         app.on('framerender', () => {
@@ -292,37 +295,6 @@ class Viewer {
             }
         });
 
-        const applyCamera = (camera: Camera) => {
-            const cameraEntity = global.camera;
-
-            cameraEntity.setPosition(camera.position);
-            cameraEntity.setEulerAngles(camera.angles);
-            cameraEntity.camera.fov = camera.fov;
-
-            cameraEntity.camera.horizontalFov = graphicsDevice.width > graphicsDevice.height;
-
-            // fit clipping planes to bounding box
-            const boundRadius = sceneBound.halfExtents.length();
-
-            // calculate the forward distance between the camera to the bound center
-            vec.sub2(sceneBound.center, camera.position);
-            const dist = vec.dot(cameraEntity.forward);
-
-            const far = Math.max(dist + boundRadius, 1e-2);
-            const near = Math.max(dist - boundRadius, far / (1024 * 16));
-
-            cameraEntity.camera.farClip = far;
-            cameraEntity.camera.nearClip = near;
-
-            // reset depth range to defaults whenever camera moves to a new position
-            if (near !== autoNear || far !== autoFar) {
-                autoNear = near;
-                autoFar = far;
-                state.depthNear = Math.max(0, dist - boundRadius);
-                state.depthFar = far;
-            }
-        };
-
         // handle application update
         app.on('update', (deltaTime) => {
             // in xr mode we leave the camera alone
@@ -338,9 +310,8 @@ class Viewer {
                 this.cameraManager.update(deltaTime, this.inputController.frame);
 
                 // apply to the camera entity
-                applyCamera(this.cameraManager.camera);
+                this.applyCamera(this.cameraManager.camera);
             }
-
         });
 
         // Render voxel debug overlay
@@ -351,168 +322,235 @@ class Viewer {
         // update state on first frame
         events.on('firstFrame', () => {
             state.loaded = true;
-            state.animationPaused = !!config.noanim;
+            state.animationPaused = !state.hasAnimation;
         });
 
-        // wait for the model to load
-        Promise.all([gsplatLoad, skyboxLoad, voxelLoad]).then((results) => {
-            const gsplat = results[0].gsplat as GSplatComponent;
-            const collider = results[2];
+        if (gsplatLoad) {
+            // wait for the model to load
+            Promise.all([gsplatLoad, skyboxLoad, voxelLoad]).then((results) => {
+                this.setupGsplat(results[0], results[2]);
+            });
+        } else {
+            // empty scene — no camera manager yet, just mark ready
+            state.readyToRender = true;
+            app.renderNextFrame = true;
+            app.once('frameend', () => {
+                events.fire('firstFrame');
+                window.firstFrame?.();
+            });
+        }
+    }
 
-            // get scene bounding box
-            const gsplatBbox = gsplat.customAabb;
-            if (gsplatBbox) {
-                sceneBound.setFromTransformedAabb(gsplatBbox, results[0].getWorldTransform());
-            }
+    applyCamera(camera: Camera) {
+        const { global, sceneBound } = this;
+        const { app, state } = global;
+        const cameraEntity = global.camera;
 
-            if (!config.noui) {
-                this.annotations = new Annotations(global, this.cameraFrame != null);
-            }
+        cameraEntity.setPosition(camera.position);
+        cameraEntity.setEulerAngles(camera.angles);
+        cameraEntity.camera.fov = camera.fov;
 
+        cameraEntity.camera.horizontalFov = app.graphicsDevice.width > app.graphicsDevice.height;
+
+        // fit clipping planes to bounding box
+        const boundRadius = sceneBound.halfExtents.length();
+
+        // calculate the forward distance between the camera to the bound center
+        vec.sub2(sceneBound.center, camera.position);
+        const dist = vec.dot(cameraEntity.forward);
+
+        const far = Math.max(dist + boundRadius, 1e-2);
+        const near = Math.max(dist - boundRadius, far / (1024 * 16));
+
+        cameraEntity.camera.farClip = far;
+        cameraEntity.camera.nearClip = near;
+
+        // reset depth range to defaults whenever camera moves to a new position
+        if (near !== this.autoNear || far !== this.autoFar) {
+            this.autoNear = near;
+            this.autoFar = far;
+            state.depthNear = Math.max(0, dist - boundRadius);
+            state.depthFar = far;
+        }
+    }
+
+    setupGsplat(entity: Entity, collider: VoxelCollider | null) {
+        const { global, sceneBound } = this;
+        const { app, config, events, state, camera } = global;
+
+        // Remove old gsplat entity when reloading
+        if (this.gsplatEntity) {
+            this.gsplatEntity.destroy();
+            this.gsplatEntity = null;
+        }
+
+        state.readyToRender = false;
+
+        this.gsplatEntity = entity;
+
+        const gsplat = entity.gsplat as GSplatComponent;
+
+        // install depth chunk for non-unified mode (may be called on reload)
+        if (!entity.gsplat.unified) {
+            const material = entity.gsplat.material as any;
+            material?.shaderChunks?.glsl?.set('gsplatOutputVS', depthChunkGlsl);
+        }
+
+        // get scene bounding box
+        const gsplatBbox = gsplat.customAabb;
+        if (gsplatBbox) {
+            sceneBound.setFromTransformedAabb(gsplatBbox, entity.getWorldTransform());
+        }
+
+        if (!config.noui) {
+            this.annotations = new Annotations(global, this.cameraFrame != null);
+        }
+
+        if (!this.inputController) {
             this.inputController = new InputController(global);
-            this.inputController.collider = collider ?? null;
+        }
+        this.inputController.collider = collider ?? null;
 
-            state.hasCollision = !!collider;
+        state.hasCollision = !!collider;
 
-            // Create voxel debug overlay in WebGPU only
-            if (collider && config.webgpu) {
-                this.voxelOverlay = new VoxelDebugOverlay(app, collider, camera);
-                this.voxelOverlay.mode = config.heatmap ? 'heatmap' : 'overlay';
-                state.hasVoxelOverlay = true;
+        // Create voxel debug overlay in WebGPU only
+        if (collider && config.webgpu) {
+            this.voxelOverlay = new VoxelDebugOverlay(app, collider, camera);
+            this.voxelOverlay.mode = config.heatmap ? 'heatmap' : 'overlay';
+            state.hasVoxelOverlay = true;
 
-                events.on('voxelOverlayEnabled:changed', (value: boolean) => {
-                    this.voxelOverlay.enabled = value;
-                    app.renderNextFrame = true;
-                });
+            events.on('voxelOverlayEnabled:changed', (value: boolean) => {
+                this.voxelOverlay.enabled = value;
+                app.renderNextFrame = true;
+            });
+        }
+
+        this.cameraManager = new CameraManager(global, sceneBound, collider);
+        this.applyCamera(this.cameraManager.camera);
+
+        if (collider) {
+            this.walkCursor = new WalkCursor(app, camera, collider, events, state);
+        }
+
+        const { instance } = gsplat;
+        if (instance) {
+            // kick off gsplat sorting immediately now that camera is in position
+            instance.sort(camera);
+
+            // listen for sorting updates to trigger first frame events
+            instance.sorter?.on('updated', () => {
+                // request frame render when sorting changes
+                app.renderNextFrame = true;
+
+                if (!state.readyToRender) {
+                    // we're ready to render once the first sort has completed
+                    state.readyToRender = true;
+
+                    // wait for the first valid frame to complete rendering
+                    app.once('frameend', () => {
+                        events.fire('firstFrame');
+
+                        // emit first frame event on window
+                        window.firstFrame?.();
+                    });
+                }
+            });
+        } else {
+
+            const sceneGsplat = app.scene.gsplat;
+
+            // quality ranges
+            const ranges = {
+                mobile: {
+                    low: 1,
+                    high: 2
+                },
+                desktop: {
+                    low: 2,
+                    high: 4
+                }
+            };
+
+            const quality = platform.mobile ? ranges.mobile : ranges.desktop;
+
+            // start by streaming in low lod
+            const lodLevels = entity.gsplat.resource?.octree?.lodLevels;
+            if (lodLevels) {
+                sceneGsplat.lodRangeMax = sceneGsplat.lodRangeMin = lodLevels - 1;
             }
 
-            this.cameraManager = new CameraManager(global, sceneBound, collider);
-            applyCamera(this.cameraManager.camera);
+            // these two allow LOD behind camera to drop, saves lots of splats
+            sceneGsplat.lodUpdateAngle = 90;
+            sceneGsplat.lodBehindPenalty = 5;
 
-            if (collider) {
-                this.walkCursor = new WalkCursor(app, camera, collider, events, state);
-            }
+            // same performance, but rotating on slow devices does not give us unsorted splats on sides
+            sceneGsplat.radialSorting = true;
 
-            const { instance } = gsplat;
-            if (instance) {
-                // kick off gsplat sorting immediately now that camera is in position
-                instance.sort(camera);
+            const eventHandler = app.systems.gsplat;
 
-                // listen for sorting updates to trigger first frame events
-                instance.sorter?.on('updated', () => {
-                    // request frame render when sorting changes
-                    app.renderNextFrame = true;
+            // idle timer: force continuous rendering until 4s of inactivity
+            let idleTime = 0;
+            this.forceRenderNextFrame = true;
 
-                    if (!state.readyToRender) {
-                        // we're ready to render once the first sort has completed
-                        state.readyToRender = true;
+            app.on('update', (dt: number) => {
+                idleTime += dt;
+                this.forceRenderNextFrame = idleTime < 4;
+            });
 
-                        // wait for the first valid frame to complete rendering
-                        app.once('frameend', () => {
-                            events.fire('firstFrame');
+            events.on('inputEvent', (type: string) => {
+                if (type !== 'interact') {
+                    idleTime = 0;
+                }
+            });
 
-                            // emit first frame event on window
-                            window.firstFrame?.();
-                        });
-                    }
-                });
-            } else {
+            eventHandler.on('frame:ready', (_camera: CameraComponent, _layer: Layer, ready: boolean, loading: number) => {
+                if (loading > 0 || !ready) {
+                    idleTime = 0;
+                }
+            });
 
-                const { gsplat } = app.scene;
+            let current = 0;
+            let watermark = 1;
+            const readyHandler = (camera: CameraComponent, layer: Layer, ready: boolean, loading: number) => {
+                if (ready && loading === 0) {
+                    // scene is done loading
+                    eventHandler.off('frame:ready', readyHandler);
 
-                // quality ranges
-                const ranges = {
-                    mobile: {
-                        low: 1,
-                        high: 2
-                    },
-                    desktop: {
-                        low: 2,
-                        high: 4
-                    }
-                };
+                    state.readyToRender = true;
 
-                const quality = platform.mobile ? ranges.mobile : ranges.desktop;
+                    // handle quality mode changes
+                    const updateLod = () => {
+                        const settings = state.retinaDisplay ? quality.high : quality.low;
+                        entity.gsplat.splatBudget = settings * 1000000;
+                        sceneGsplat.lodRangeMin = 0;
+                        sceneGsplat.lodRangeMax = 1000;
+                    };
+                    events.on('retinaDisplay:changed', updateLod);
+                    updateLod();
 
-                // start by streaming in low lod
-                const lodLevels = results[0].gsplat.resource?.octree?.lodLevels;
-                if (lodLevels) {
-                    gsplat.lodRangeMax = gsplat.lodRangeMin = lodLevels - 1;
+                    // debug colorize lods
+                    sceneGsplat.colorizeLod = config.colorize;
+                    sceneGsplat.gpuSorting = config.gpusort;
+
+                    // wait for the first valid frame to complete rendering
+                    app.once('frameend', () => {
+                        events.fire('firstFrame');
+
+                        // emit first frame event on window
+                        window.firstFrame?.();
+                    });
                 }
 
-                // these two allow LOD behind camera to drop, saves lots of splats
-                gsplat.lodUpdateAngle = 90;
-                gsplat.lodBehindPenalty = 5;
+                // update loading status
+                if (loading !== current) {
+                    watermark = Math.max(watermark, loading);
+                    current = watermark - loading;
+                    state.progress = Math.trunc(current / watermark * 100);
+                }
+            };
 
-                // same performance, but rotating on slow devices does not give us unsorted splats on sides
-                gsplat.radialSorting = true;
-
-                const eventHandler = app.systems.gsplat;
-
-                // idle timer: force continuous rendering until 4s of inactivity
-                let idleTime = 0;
-                this.forceRenderNextFrame = true;
-
-                app.on('update', (dt: number) => {
-                    idleTime += dt;
-                    this.forceRenderNextFrame = idleTime < 4;
-                });
-
-                events.on('inputEvent', (type: string) => {
-                    if (type !== 'interact') {
-                        idleTime = 0;
-                    }
-                });
-
-                eventHandler.on('frame:ready', (_camera: CameraComponent, _layer: Layer, ready: boolean, loading: number) => {
-                    if (loading > 0 || !ready) {
-                        idleTime = 0;
-                    }
-                });
-
-                let current = 0;
-                let watermark = 1;
-                const readyHandler = (camera: CameraComponent, layer: Layer, ready: boolean, loading: number) => {
-                    if (ready && loading === 0) {
-                        // scene is done loading
-                        eventHandler.off('frame:ready', readyHandler);
-
-                        state.readyToRender = true;
-
-                        // handle quality mode changes
-                        const updateLod = () => {
-                            const settings = state.retinaDisplay ? quality.high : quality.low;
-                            results[0].gsplat.splatBudget = settings * 1000000;
-                            gsplat.lodRangeMin = 0;
-                            gsplat.lodRangeMax = 1000;
-                        };
-                        events.on('retinaDisplay:changed', updateLod);
-                        updateLod();
-
-                        // debug colorize lods
-                        gsplat.colorizeLod = config.colorize;
-                        gsplat.gpuSorting = config.gpusort;
-
-                        // wait for the first valid frame to complete rendering
-                        app.once('frameend', () => {
-                            events.fire('firstFrame');
-
-                            // emit first frame event on window
-                            window.firstFrame?.();
-                        });
-                    }
-
-                    // update loading status
-                    if (loading !== current) {
-                        watermark = Math.max(watermark, loading);
-                        current = watermark - loading;
-                        state.progress = Math.trunc(current / watermark * 100);
-                    }
-                };
-
-                eventHandler.on('frame:ready', readyHandler);
-            }
-        });
+            eventHandler.on('frame:ready', readyHandler);
+        }
     }
 
     // configure camera based on application mode and post process settings

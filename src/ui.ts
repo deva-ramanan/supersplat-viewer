@@ -233,8 +233,7 @@ const initUI = (global: Global) => {
         'buttonContainer',
         'play', 'pause',
         'settings', 'settingsPanel',
-        'orbitCamera', 'flyCamera', 'fpsCamera',
-        'retinaDisplayRow', 'retinaDisplayCheck', 'retinaDisplayOption',
+        'fpsCamera',
         'depthDisplayRow', 'depthDisplayCheck', 'depthDisplayOption',
         'depthRangeRow', 'depthNearDrag', 'depthFarDrag',
         'gamingControlsDivider', 'gamingControlsRow', 'gamingControlsCheck', 'gamingControlsOption',
@@ -248,7 +247,9 @@ const initUI = (global: Global) => {
         'showVoxels',
         'tooltip',
         'annotationNav', 'annotationPrev', 'annotationNext', 'annotationInfo', 'annotationNavTitle',
-        'supersplatBranding'
+        'supersplatBranding',
+        'dropZone', 'dropZoneContent', 'dropZoneText', 'dropZoneBrowse', 'dropZoneOr', 'fileInput',
+        'loadFile', 'fileInput2'
     ].reduce((acc: Record<string, HTMLElement>, id) => {
         acc[id] = document.getElementById(id);
         return acc;
@@ -329,18 +330,6 @@ const initUI = (global: Global) => {
         dom.enterFullscreen.classList[value ? 'add' : 'remove']('hidden');
         dom.exitFullscreen.classList[value ? 'remove' : 'add']('hidden');
     });
-
-    // Retina display toggle
-    dom.retinaDisplayRow.addEventListener('click', () => {
-        state.retinaDisplay = !state.retinaDisplay;
-    });
-
-    const updateRetinaDisplay = () => {
-        dom.retinaDisplayCheck.classList.toggle('active', state.retinaDisplay);
-        localStorage.setItem('retinaDisplay', String(state.retinaDisplay));
-    };
-    events.on('retinaDisplay:changed', updateRetinaDisplay);
-    updateRetinaDisplay();
 
     // Depth display toggle
     if (dom.depthDisplayRow) {
@@ -625,9 +614,7 @@ const initUI = (global: Global) => {
 
     // Camera mode UI
     const updateCameraModeUI = () => {
-        dom.orbitCamera.classList.toggle('active', state.cameraMode === 'orbit');
-        dom.flyCamera.classList.toggle('active', state.cameraMode === 'fly');
-        dom.fpsCamera.classList.toggle('active', state.cameraMode === 'walk');
+        dom.fpsCamera?.classList.toggle('active', state.cameraMode === 'walk');
     };
 
     events.on('cameraMode:changed', updateCameraModeUI);
@@ -686,14 +673,6 @@ const initUI = (global: Global) => {
         dom.settingsPanel.classList.toggle('hidden');
     });
 
-    dom.orbitCamera.addEventListener('click', () => {
-        state.cameraMode = 'orbit';
-    });
-
-    dom.flyCamera.addEventListener('click', () => {
-        state.cameraMode = 'fly';
-    });
-
     dom.fpsCamera.addEventListener('click', () => {
         events.fire('inputEvent', 'toggleWalk');
     });
@@ -712,6 +691,83 @@ const initUI = (global: Global) => {
     // Initialize annotation navigator
     initAnnotationNav(dom, events, state, global.settings.annotations);
 
+    // File loading — initial drop zone + persistent drag-drop + settings button
+    {
+        const fireLoadFile = (file: File) => {
+            dom.dropZone?.classList.add('hidden');
+            dom.settingsPanel.classList.add('hidden');
+            events.fire('loadFile', file);
+        };
+
+        // Initial drop zone (shown when no contentUrl)
+        if (dom.dropZone && !config.contentUrl) {
+            dom.dropZone.classList.remove('hidden');
+
+            dom.dropZoneBrowse.addEventListener('click', (e: MouseEvent) => {
+                e.stopPropagation();
+                (dom.fileInput as HTMLInputElement).click();
+            });
+
+            dom.fileInput.addEventListener('change', () => {
+                const file = (dom.fileInput as HTMLInputElement).files?.[0];
+                if (file) fireLoadFile(file);
+            });
+
+            dom.dropZone.addEventListener('dragover', (e: DragEvent) => {
+                e.preventDefault();
+                dom.dropZone.classList.add('drag-over');
+            });
+
+            dom.dropZone.addEventListener('dragleave', () => {
+                dom.dropZone.classList.remove('drag-over');
+            });
+
+            dom.dropZone.addEventListener('drop', (e: DragEvent) => {
+                e.preventDefault();
+                dom.dropZone.classList.remove('drag-over');
+                const file = e.dataTransfer?.files?.[0];
+                if (file) fireLoadFile(file);
+            });
+        }
+
+        // Persistent drag-drop on the full UI (works even after a file is loaded)
+        dom.ui.addEventListener('dragover', (e: DragEvent) => {
+            e.preventDefault();
+            if (dom.dropZone) {
+                dom.dropZone.classList.remove('hidden');
+                dom.dropZone.classList.add('drag-over');
+            }
+        });
+
+        dom.ui.addEventListener('dragleave', (e: DragEvent) => {
+            // only hide when leaving the ui entirely
+            if (!dom.ui.contains(e.relatedTarget as Node)) {
+                dom.dropZone?.classList.add('hidden');
+                dom.dropZone?.classList.remove('drag-over');
+            }
+        });
+
+        dom.ui.addEventListener('drop', (e: DragEvent) => {
+            e.preventDefault();
+            dom.dropZone?.classList.remove('drag-over');
+            const file = e.dataTransfer?.files?.[0];
+            if (file) fireLoadFile(file);
+        });
+
+        // "Load File" button in settings panel
+        if (dom.loadFile) {
+            dom.loadFile.addEventListener('click', (e: MouseEvent) => {
+                e.stopPropagation();
+                (dom.fileInput2 as HTMLInputElement).click();
+            });
+
+            dom.fileInput2.addEventListener('change', () => {
+                const file = (dom.fileInput2 as HTMLInputElement).files?.[0];
+                if (file) fireLoadFile(file);
+            });
+        }
+    }
+
     // Hide all UI (poster, loading bar, controls)
     if (config.noui) {
         dom.ui.classList.add('hidden');
@@ -722,8 +778,6 @@ const initUI = (global: Global) => {
 
     tooltip.register(dom.play, 'Play', 'top');
     tooltip.register(dom.pause, 'Pause', 'top');
-    tooltip.register(dom.orbitCamera, 'Orbit Camera', 'top');
-    tooltip.register(dom.flyCamera, 'Fly Camera', 'top');
     tooltip.register(dom.fpsCamera, 'Walk Mode', 'top');
     tooltip.register(dom.reset, 'Reset Camera', 'bottom');
     tooltip.register(dom.frame, 'Frame Scene', 'bottom');

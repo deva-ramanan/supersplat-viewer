@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
     <head>
-        <title>SuperSplat Viewer</title>
+        <title>DepthSplat</title>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
         <base href="">
@@ -18,14 +18,14 @@
             const posterUrl = url.searchParams.get('poster');
             const skyboxUrl = url.searchParams.get('skybox');
             const voxelUrl = url.searchParams.get('voxel');
-            const contentUrl = url.searchParams.has('content') ? url.searchParams.get('content') : './scene.compressed.ply';
+            const contentUrl = url.searchParams.has('content') ? url.searchParams.get('content') : null;
 
             const sseConfig = {
                 poster: posterUrl && createImage(posterUrl),
                 skyboxUrl,
                 voxelUrl,
                 contentUrl,
-                contents: fetch(contentUrl),
+                contents: contentUrl ? fetch(contentUrl) : undefined,
                 noui: url.searchParams.has('noui'),
                 noanim: url.searchParams.has('noanim'),
                 nofx: url.searchParams.has('nofx'),
@@ -49,6 +49,16 @@
 
         <div id="ui">
             <div id="poster"></div>
+
+            <!-- File Drop Zone (shown when no contentUrl is provided) -->
+            <div id="dropZone" class="hidden">
+                <div id="dropZoneContent">
+                    <div id="dropZoneText">Drop a .ply or .splat file here</div>
+                    <div id="dropZoneOr">or</div>
+                    <button id="dropZoneBrowse">Browse files</button>
+                    <input type="file" id="fileInput" accept=".ply,.splat" style="display:none;touch-action:auto">
+                </div>
+            </div>
 
             <!-- SuperSplat Branding -->
             <a id="supersplatBranding" class="hidden" target="_blank" rel="noopener noreferrer">
@@ -94,19 +104,7 @@
                     <div class="spacer"></div>
 
                     <div class="buttonGroup">
-                        <button id="orbitCamera" class="controlButton toggle left">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">
-                                <g class='stroke'><use href="#orbitIcon"/></g>
-                                <g class='fill'><use href="#orbitIcon"/></g>
-                            </svg>
-                        </button>
-                        <button id="flyCamera" class="controlButton toggle right">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">
-                                <g class='stroke'><use href="#flyIcon"/></g>
-                                <g class='fill'><use href="#flyIcon"/></g>
-                            </svg>
-                        </button>
-                        <button id="fpsCamera" class="controlButton toggle right hidden">
+                        <button id="fpsCamera" class="controlButton toggle hidden">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">
                                 <g class='stroke'><use href="#walkIcon"/></g>
                                 <g class='fill'><use href="#walkIcon"/></g>
@@ -168,10 +166,6 @@
 
             <!-- Settings Panel -->
             <div id="settingsPanel" class="hidden">
-                <div id="retinaDisplayRow" class="settingsRow">
-                    <div id="retinaDisplayOption">Retina Display</div>
-                    <div id="retinaDisplayCheck" class="toggleSwitch"><div class="toggleTrack"><div class="toggleThumb"></div></div></div>
-                </div>
                 <div id="depthDisplayRow" class="settingsRow">
                     <div id="depthDisplayOption">Depth Display</div>
                     <div id="depthDisplayCheck" class="toggleSwitch"><div class="toggleTrack"><div class="toggleThumb"></div></div></div>
@@ -191,6 +185,11 @@
                 <div class="settingsRow">
                     <button id="frame">Frame</button>
                     <button id="reset">Reset</button>
+                </div>
+                <div class="divider"></div>
+                <div class="settingsRow">
+                    <button id="loadFile">Load File</button>
+                    <input type="file" id="fileInput2" accept=".ply,.splat" style="display:none;touch-action:auto">
                 </div>
             </div>
 

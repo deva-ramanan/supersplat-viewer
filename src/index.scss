@@ -63,6 +63,70 @@ button {
     pointer-events: auto;
 }
 
+/* drop zone */
+
+#dropZone {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(black, 0.6);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    transition: background-color 150ms ease;
+
+    &.drag-over {
+        background-color: rgba($clr-accent, 0.15);
+
+        #dropZoneContent {
+            border-color: $clr-accent;
+        }
+    }
+
+    #dropZoneContent {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 48px 64px;
+        border: 2px dashed rgba(white, 0.3);
+        border-radius: 20px;
+        text-align: center;
+        transition: border-color 150ms ease;
+
+        #dropZoneText {
+            font-size: 18px;
+            color: $clr-text;
+        }
+
+        #dropZoneOr {
+            font-size: 13px;
+            color: $clr-text-dark;
+        }
+
+        #dropZoneBrowse {
+            height: 36px;
+            padding: 0 24px;
+            border: 1px solid rgba(white, 0.2);
+            border-radius: 8px;
+            font-size: 14px;
+            cursor: pointer;
+            color: $clr-text;
+            background-color: rgba(white, 0.08);
+            transition: background-color 200ms ease, color 200ms ease;
+
+            &:hover {
+                color: $clr-text-light;
+                background-color: rgba(white, 0.16);
+            }
+        }
+    }
+}
+
 .walkHint {
     position: absolute;
     top: max(60px, env(safe-area-inset-top));
