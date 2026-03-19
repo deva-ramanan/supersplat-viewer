@@ -58,7 +58,11 @@ vec3 prepareOutputFromGamma(vec3 gammaColor) {
         float far = camera_params.y;
         float linearDepth = (2.0 * near * far) / (far + near - ndcZ * (far - near));
         float raw = (linearDepth - depthNear) / (depthFar - depthNear);
-        float t = raw < 0.0 ? 0.0 : 1.0 - clamp(raw, 0.0, 1.0);
+        if (raw < 0.0 || raw > 1.0) {
+            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+            return vec3(0.0);
+        }
+        float t = 1.0 - raw;
         return vec3(t);
     }
     return gammaColor;
