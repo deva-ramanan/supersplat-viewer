@@ -180,6 +180,10 @@ const initCanvas = (global: Global) => {
         app.renderNextFrame = true;
     });
 
+    events.on('depthDisplay:changed', () => {
+        app.renderNextFrame = true;
+    });
+
     // Resize canvas before render() so the swap chain texture is acquired at the correct size.
     app.on('framerender', apply);
 
@@ -200,6 +204,7 @@ const main = async (canvas: HTMLCanvasElement, settingsJson: any, config: Config
         loaded: false,
         readyToRender: false,
         retinaDisplay: platform.mobile ? localStorage.getItem('retinaDisplay') === 'true' : localStorage.getItem('retinaDisplay') !== 'false',
+        depthDisplay: localStorage.getItem('depthDisplay') === 'true',
         progress: 0,
         inputMode: platform.mobile ? 'touch' : 'desktop',
         cameraMode: 'orbit',

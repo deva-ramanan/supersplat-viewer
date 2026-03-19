@@ -235,6 +235,7 @@ const initUI = (global: Global) => {
         'settings', 'settingsPanel',
         'orbitCamera', 'flyCamera', 'fpsCamera',
         'retinaDisplayRow', 'retinaDisplayCheck', 'retinaDisplayOption',
+        'depthDisplayRow', 'depthDisplayCheck', 'depthDisplayOption',
         'gamingControlsDivider', 'gamingControlsRow', 'gamingControlsCheck', 'gamingControlsOption',
         'desktopClickToWalk', 'desktopGamingControls',
         'touchFlyClickToWalk', 'touchFlyGamingControls',
@@ -339,6 +340,20 @@ const initUI = (global: Global) => {
     };
     events.on('retinaDisplay:changed', updateRetinaDisplay);
     updateRetinaDisplay();
+
+    // Depth display toggle
+    if (dom.depthDisplayRow) {
+        dom.depthDisplayRow.addEventListener('click', () => {
+            state.depthDisplay = !state.depthDisplay;
+        });
+
+        const updateDepthDisplay = () => {
+            dom.depthDisplayCheck.classList.toggle('active', state.depthDisplay);
+            localStorage.setItem('depthDisplay', String(state.depthDisplay));
+        };
+        events.on('depthDisplay:changed', updateDepthDisplay);
+        updateDepthDisplay();
+    }
 
     // Gaming mode toggle (settings row visible on mobile only)
     dom.gamingControlsRow.addEventListener('click', () => {

@@ -47,6 +47,21 @@ fn prepareOutputFromGamma(gammaColor: vec3f) -> vec3f {
 }
 `;
 
+const depthChunkGlsl = `
+uniform float depthDisplayMode;
+vec3 prepareOutputFromGamma(vec3 gammaColor) {
+    if (depthDisplayMode > 0.5) {
+        float ndcZ = gl_Position.z / gl_Position.w;
+        float near = camera_params.z;
+        float far = camera_params.y;
+        float linearDepth = (2.0 * near * far) / (far + near - ndcZ * (far - near));
+        float t = clamp((linearDepth - near) / (far - near), 0.0, 1.0);
+        return vec3(t);
+    }
+    return gammaColor;
+}
+`;
+
 const tonemapTable: Record<string, number> = {
     none: TONEMAP_NONE,
     linear: TONEMAP_LINEAR,
@@ -168,6 +183,30 @@ class Viewer {
                 skyboxPS: wgsl.get('skyboxPS')
             }
         };
+
+        // install depth chunk per-material so the shader cache key changes and forces recompilation
+        const depthDisplayModeId = graphicsDevice.scope.resolve('depthDisplayMode');
+
+        // unified mode: materials are created per camera/layer during first render
+        app.systems.gsplat.on('material:created', (material: any) => {
+            material.shaderChunks.glsl.set('gsplatOutputVS', depthChunkGlsl);
+        });
+
+        // non-unified mode: material is on the entity's gsplat component after load
+        gsplatLoad.then((entity: Entity) => {
+            if (!entity.gsplat.unified) {
+                const material = entity.gsplat.material as any;
+                material?.shaderChunks?.glsl?.set('gsplatOutputVS', depthChunkGlsl);
+            }
+        });
+
+        // toggle depth vs RGB via a uniform at runtime (no recompilation needed after first install)
+        const updateDepthDisplay = () => {
+            depthDisplayModeId.setValue(state.depthDisplay ? 1.0 : 0.0);
+            app.renderNextFrame = true;
+        };
+        events.on('depthDisplay:changed', updateDepthDisplay);
+        updateDepthDisplay();
 
         // disable auto render, we'll render only when camera changes
         app.autoRender = false;
